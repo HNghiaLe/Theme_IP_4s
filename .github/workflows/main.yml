@@ -108,8 +108,19 @@ jobs:
 
       - name: Build LockMusicCard18 (.deb)
         run: |
-          DIR="."
-          [ -d "LockMusicCard18" ] && [ -f "LockMusicCard18/Makefile" ] && DIR="LockMusicCard18"
+          export THEOS="${THEOS:-$HOME/theos}"
+          if [ -f "Makefile" ]; then
+            DIR="."
+          else
+            FOUND_MK="$(find . -maxdepth 3 -name "Makefile" -not -path "./.git/*" | head -n 1 || true)"
+            if [ -z "$FOUND_MK" ]; then
+              echo "ERROR: Makefile not found! Files in repo:"
+              find . -maxdepth 3 -not -path "./.git/*"
+              exit 1
+            fi
+            DIR="$(dirname "$FOUND_MK")"
+          fi
+          echo "Building tweak in DIR=$DIR"
           cd "$DIR"
           make clean
           make package FINALPACKAGE=1 TARGET=iphone:clang:10.3:6.0 THEOS_PACKAGE_COMPRESS=gzip
