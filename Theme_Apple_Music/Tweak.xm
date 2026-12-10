@@ -35,7 +35,33 @@
 - (void)_nowPlayingAppIsPlayingDidChange;
 - (float)volume;
 - (void)setVolume:(float)volume;
+- (BOOL)toggleShuffle;
 @end
+
+@interface SBAwayDateView : UIView
+- (void)setTitle:(NSString *)title;
+@end
+
+@interface SBHUDController : NSObject
+- (void)presentHUDView:(id)hud;
+- (void)presentHUDView:(id)hud autoDismissWithDelay:(double)delay;
+@end
+
+@interface VolumeControl : NSObject
+- (void)increaseVolume;
+- (void)decreaseVolume;
+- (void)handleVolumeEvent:(void *)event;
+- (void)_presentVolumeHUDWithMode:(int)mode volume:(float)volume;
+@end
+
+static CFAbsoluteTime gLMC18SuppressVolumeHUDUntil = 0.0;
+
+static BOOL LMC18IsVolumeHUDView(id hud) {
+    if (!hud) return NO;
+    NSString *cls = NSStringFromClass([hud class]);
+    if (!cls) return NO;
+    return ([cls rangeOfString:@"Volume" options:NSCaseInsensitiveSearch].location != NSNotFound);
+}
 
 @interface SBAwayView : UIView
 - (UIView *)lockBar;
@@ -437,38 +463,54 @@ static UIImage *LMC18NextIconImage(void) {
     return img;
 }
 
-static UIImage *LMC18AirPlayIconImage(void) {
+static UIImage *LMC18ShuffleIconImage(void) {
     static UIImage *img = nil;
     if (img) return img;
-    CGSize sz = CGSizeMake(19.0f, 19.0f);
+    CGSize sz = CGSizeMake(20.0f, 16.0f);
     UIGraphicsBeginImageContextWithOptions(sz, NO, 0.0f);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGContextSetStrokeColorWithColor(ctx, [UIColor whiteColor].CGColor);
-    CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
     CGContextSetLineCap(ctx, kCGLineCapRound);
-
-    CGPoint center = CGPointMake(9.5f, 9.6f);
-    CGFloat startA = (CGFloat)(M_PI * 0.72);
-    CGFloat endA   = (CGFloat)(M_PI * 2.28);
-
-    CGFloat radii[3] = { 7.2f, 4.8f, 2.4f };
-    for (int i = 0; i < 3; i++) {
-        CGContextSetLineWidth(ctx, 1.35f);
-        CGContextAddArc(ctx, center.x, center.y, radii[i], startA, endA, 0);
-        CGContextStrokePath(ctx);
-    }
-    CGContextFillEllipseInRect(ctx, CGRectMake(center.x - 1.0f, center.y - 1.0f, 2.0f, 2.0f));
-
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
-    CGContextSetLineWidth(ctx, 1.0f);
-    CGMutablePathRef tri = CGPathCreateMutable();
-    CGPathMoveToPoint(tri, NULL, 9.5f, 12.0f);
-    CGPathAddLineToPoint(tri, NULL, 13.2f, 16.6f);
-    CGPathAddLineToPoint(tri, NULL, 5.8f, 16.6f);
-    CGPathCloseSubpath(tri);
-    CGContextAddPath(ctx, tri);
-    CGContextDrawPath(ctx, kCGPathFillStroke);
-    CGPathRelease(tri);
+    CGContextSetLineWidth(ctx, 1.55f);
+
+    // Path 1: bottom-left -> top-right crossing curve
+    CGMutablePathRef p1 = CGPathCreateMutable();
+    CGPathMoveToPoint(p1, NULL, 2.0f, 12.0f);
+    CGPathAddLineToPoint(p1, NULL, 5.2f, 12.0f);
+    CGPathAddCurveToPoint(p1, NULL, 8.6f, 12.0f, 9.6f, 4.0f, 13.0f, 4.0f);
+    CGPathAddLineToPoint(p1, NULL, 17.2f, 4.0f);
+    CGContextAddPath(ctx, p1);
+    CGContextStrokePath(ctx);
+    CGPathRelease(p1);
+
+    // Top-right arrowhead
+    CGMutablePathRef a1 = CGPathCreateMutable();
+    CGPathMoveToPoint(a1, NULL, 14.6f, 1.8f);
+    CGPathAddLineToPoint(a1, NULL, 17.5f, 4.0f);
+    CGPathAddLineToPoint(a1, NULL, 14.6f, 6.2f);
+    CGContextAddPath(ctx, a1);
+    CGContextStrokePath(ctx);
+    CGPathRelease(a1);
+
+    // Path 2: top-left -> bottom-right crossing curve
+    CGMutablePathRef p2 = CGPathCreateMutable();
+    CGPathMoveToPoint(p2, NULL, 2.0f, 4.0f);
+    CGPathAddLineToPoint(p2, NULL, 5.2f, 4.0f);
+    CGPathAddCurveToPoint(p2, NULL, 8.6f, 4.0f, 9.6f, 12.0f, 13.0f, 12.0f);
+    CGPathAddLineToPoint(p2, NULL, 17.2f, 12.0f);
+    CGContextAddPath(ctx, p2);
+    CGContextStrokePath(ctx);
+    CGPathRelease(p2);
+
+    // Bottom-right arrowhead
+    CGMutablePathRef a2 = CGPathCreateMutable();
+    CGPathMoveToPoint(a2, NULL, 14.6f, 9.8f);
+    CGPathAddLineToPoint(a2, NULL, 17.5f, 12.0f);
+    CGPathAddLineToPoint(a2, NULL, 14.6f, 14.2f);
+    CGContextAddPath(ctx, a2);
+    CGContextStrokePath(ctx);
+    CGPathRelease(a2);
 
     img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
@@ -785,6 +827,7 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 - (void)cardDidTapPrev:(LMC18NowPlayingCardView *)card;
 - (void)cardDidTapPlayPause:(LMC18NowPlayingCardView *)card;
 - (void)cardDidTapNext:(LMC18NowPlayingCardView *)card;
+- (void)cardDidTapShuffle:(LMC18NowPlayingCardView *)card;
 - (void)card:(LMC18NowPlayingCardView *)card didSeekToFraction:(float)fraction;
 - (void)card:(LMC18NowPlayingCardView *)card didChangeVolume:(float)volume;
 - (float)cardCurrentSystemVolume:(LMC18NowPlayingCardView *)card;
@@ -808,15 +851,15 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 @property (nonatomic, strong) UIButton *prevButton;
 @property (nonatomic, strong) UIButton *playPauseButton;
 @property (nonatomic, strong) UIButton *nextButton;
-@property (nonatomic, strong) UIButton *airPlayButton;
+@property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIView *volumeContainer;
 @property (nonatomic, strong) UIButton *volDoneButton;
 @property (nonatomic, strong) UIButton *volLowButton;
 @property (nonatomic, strong) UIButton *volHighButton;
 @property (nonatomic, strong) LMC18PillSlider *volumeSlider;
-@property (nonatomic, strong) MPVolumeView *hiddenRouteVolumeView;
 @property (nonatomic, strong) NSTimer *volumeAutoHideTimer;
 @property (nonatomic, assign) BOOL showingVolumeBar;
+@property (nonatomic, assign) BOOL shuffleEnabled;
 @property (nonatomic, assign) BOOL expandedMode;
 @property (nonatomic, assign) double trackDuration;
 @property (nonatomic, assign) BOOL isPlaying;
@@ -825,6 +868,7 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 - (void)updateIsPlaying:(BOOL)playing waveformAllowed:(BOOL)waveformAllowed;
 - (void)updateElapsed:(double)elapsed duration:(double)duration;
 - (void)updateVolumeSlider:(float)volume animated:(BOOL)animated;
+- (void)updateShuffleEnabled:(BOOL)enabled;
 - (void)setExpandedMode:(BOOL)expanded animated:(BOOL)animated;
 - (void)hideVolumeBarAnimated:(BOOL)animated;
 @end
@@ -945,14 +989,10 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
         self.nextButton = [self makeControlButtonWithImage:LMC18NextIconImage() alpha:0.95f action:@selector(onNextTapped:)];
         [self.transportContainer addSubview:self.nextButton];
 
-        self.airPlayButton = [self makeControlButtonWithImage:LMC18AirPlayIconImage() alpha:0.72f action:@selector(onAirPlayTapped:)];
-        [self.transportContainer addSubview:self.airPlayButton];
-
-        self.hiddenRouteVolumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(-200.0f, -200.0f, 40.0f, 40.0f)];
-        self.hiddenRouteVolumeView.showsVolumeSlider = NO;
-        self.hiddenRouteVolumeView.showsRouteButton = YES;
-        self.hiddenRouteVolumeView.alpha = 0.01f;
-        [self.glassView addSubview:self.hiddenRouteVolumeView];
+        self.shuffleButton = [self makeControlButtonWithImage:LMC18ShuffleIconImage() alpha:0.55f action:@selector(onShuffleTapped:)];
+        self.shuffleButton.backgroundColor = [UIColor clearColor];
+        self.shuffleButton.layer.cornerRadius = 14.0f;
+        [self.transportContainer addSubview:self.shuffleButton];
 
         self.volumeContainer = [[UIView alloc] initWithFrame:CGRectZero];
         self.volumeContainer.backgroundColor = [UIColor clearColor];
@@ -1047,15 +1087,17 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
     self.volumeContainer.frame = CGRectMake(0.0f, ctrlY, w, ctrlH);
 
     CGFloat midX = w * 0.5f;
+    CGFloat pillSize = MIN(28.0f, ctrlH - 4.0f);
+    CGFloat pillY = floorf((float)((ctrlH - pillSize) * 0.5f));
     self.volumeButton.frame    = CGRectMake(8.0f,                 0.0f, 34.0f, ctrlH);
     self.prevButton.frame      = CGRectMake(midX - 52.0f - 21.0f, 0.0f, 42.0f, ctrlH);
     self.playPauseButton.frame = CGRectMake(midX - 21.0f,         0.0f, 42.0f, ctrlH);
     self.nextButton.frame      = CGRectMake(midX + 52.0f - 21.0f, 0.0f, 42.0f, ctrlH);
-    self.airPlayButton.frame   = CGRectMake(w - 8.0f - 34.0f,     0.0f, 34.0f, ctrlH);
+    self.shuffleButton.frame   = CGRectMake(w - 11.0f - pillSize, pillY, pillSize, pillSize);
+    self.shuffleButton.layer.cornerRadius = pillSize * 0.5f;
 
-    CGFloat doneSize = MIN(28.0f, ctrlH - 4.0f);
-    self.volDoneButton.frame = CGRectMake(11.0f, floorf((float)((ctrlH - doneSize) * 0.5f)), doneSize, doneSize);
-    self.volDoneButton.layer.cornerRadius = doneSize * 0.5f;
+    self.volDoneButton.frame = CGRectMake(11.0f, pillY, pillSize, pillSize);
+    self.volDoneButton.layer.cornerRadius = pillSize * 0.5f;
     self.volLowButton.frame  = CGRectMake(44.0f, 0.0f, 24.0f, ctrlH);
     self.volHighButton.frame = CGRectMake(w - 10.0f - 26.0f, 0.0f, 26.0f, ctrlH);
     CGFloat volSliderX = 70.0f;
@@ -1162,22 +1204,20 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
     }
 }
 
+- (void)updateShuffleEnabled:(BOOL)enabled {
+    self.shuffleEnabled = enabled;
+    self.shuffleButton.alpha = enabled ? 1.0f : 0.52f;
+    self.shuffleButton.backgroundColor = enabled
+        ? [UIColor colorWithWhite:1.0f alpha:0.20f]
+        : [UIColor clearColor];
+}
+
 - (void)onScrubberChanged:(LMC18PillSlider *)slider {
     if (self.trackDuration > 0.5) {
         double target = (double)slider.value * self.trackDuration;
         self.elapsedLabel.text = LMC18FormatTime(target, NO);
         self.remainingLabel.text = LMC18FormatTime(MAX(0.0, self.trackDuration - target), YES);
     }
-}
-
-- (BOOL)tryOpenNativeAirPlaySheet {
-    for (UIView *sub in self.hiddenRouteVolumeView.subviews) {
-        if ([sub isKindOfClass:[UIButton class]] && !sub.hidden && sub.alpha > 0.01f) {
-            [(UIButton *)sub sendActionsForControlEvents:UIControlEventTouchUpInside];
-            return YES;
-        }
-    }
-    return NO;
 }
 
 - (void)scheduleVolumeAutoHide {
@@ -1270,14 +1310,9 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
     if (self.delegate) [self.delegate card:self didChangeVolume:next];
 }
 
-- (void)onAirPlayTapped:(UIButton *)btn {
+- (void)onShuffleTapped:(UIButton *)btn {
     [self onButtonUp:btn];
-    if (!self.showingVolumeBar && [self tryOpenNativeAirPlaySheet]) return;
-    if (self.showingVolumeBar) {
-        [self hideVolumeBarAnimated:YES];
-    } else {
-        [self showVolumeBarAnimated:YES];
-    }
+    if (self.delegate) [self.delegate cardDidTapShuffle:self];
 }
 
 - (void)onVolumeSliderChanged:(LMC18PillSlider *)slider {
@@ -1327,9 +1362,11 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 @property (nonatomic, strong) NSTimer *pendingHideTimer;
 @property (nonatomic, strong) UIImage *cachedWallpaperBlur;
 @property (nonatomic, copy) NSString *lastTrackKey;
+@property (nonatomic, copy) NSString *currentTrackTitle;
 @property (nonatomic, strong) UIImage *cachedArtwork;
 @property (nonatomic, strong) UIImage *cachedArtBlur;
 @property (nonatomic, assign) BOOL observersRegistered;
+@property (nonatomic, assign) BOOL shuffleActive;
 // Smooth elapsed time anchor & seek stability
 @property (nonatomic, copy) NSString *anchorTrackKey;
 @property (nonatomic, assign) BOOL hasTimeAnchor;
@@ -1346,6 +1383,8 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 + (LMC18MusicCardController *)sharedController;
 - (BOOL)isUnlockSuppressed;
 - (BOOL)isPasscodeView:(UIView *)view;
+- (BOOL)shouldSuppressAwayDateTitle:(NSString *)title;
+- (void)syncAwayDateTitleVisibilityInDateView:(UIView *)dateView;
 - (void)attachToAwayView:(SBAwayView *)awayView;
 - (void)layoutForAwayView:(SBAwayView *)awayView;
 - (void)hideStockNowPlayingArtInAwayView:(SBAwayView *)awayView;
@@ -1445,6 +1484,101 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
     return ([cls rangeOfString:@"DeviceLockView" options:NSCaseInsensitiveSearch].location != NSNotFound ||
             [cls rangeOfString:@"PasscodeLockView" options:NSCaseInsensitiveSearch].location != NSNotFound ||
             [cls rangeOfString:@"PasscodeView" options:NSCaseInsensitiveSearch].location != NSNotFound);
+}
+
+- (NSString *)activeNowPlayingTitleForMatching {
+    if (self.currentTrackTitle.length > 0) return self.currentTrackTitle;
+    SBMediaController *mc = [self mediaController];
+    if (mc && [mc respondsToSelector:@selector(nowPlayingTitle)]) {
+        NSString *t = [mc nowPlayingTitle];
+        if ([t isKindOfClass:[NSString class]] && t.length > 0) return t;
+    }
+    NSDictionary *info = [self nowPlayingInfoFromMediaController:mc];
+    if (info) {
+        id t = [info objectForKey:@"kMRMediaRemoteNowPlayingInfoTitle"];
+        if ([t isKindOfClass:[NSString class]] && [(NSString *)t length] > 0) return (NSString *)t;
+    }
+    return nil;
+}
+
+- (BOOL)shouldSuppressAwayDateTitle:(NSString *)title {
+    if (title.length == 0) return NO;
+    // Never hide battery charging percentage strings
+    if ([title rangeOfString:@"%"].location != NSNotFound) return NO;
+    NSString *trackTitle = [self activeNowPlayingTitleForMatching];
+    if (trackTitle.length > 0) {
+        if ([title isEqualToString:trackTitle]) return YES;
+        if ([title rangeOfString:trackTitle options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    }
+    if (self.cardVisible) {
+        SBMediaController *mc = [self mediaController];
+        BOOL hasTrack = (mc && [mc respondsToSelector:@selector(hasTrack)]) ? [mc hasTrack] : NO;
+        BOOL playing = (mc && [mc respondsToSelector:@selector(isPlaying)]) ? [mc isPlaying] : NO;
+        if (hasTrack || playing) return YES;
+    }
+    return NO;
+}
+
+- (void)hideMatchingSongLabelsInView:(UIView *)root trackTitle:(NSString *)trackTitle shouldHide:(BOOL)shouldHide depth:(int)depth {
+    if (!root || depth > 3) return;
+    if (root == self.cardContainer || root == self.expandedOverlay) return;
+    for (UIView *sub in root.subviews) {
+        if (sub == self.cardContainer || sub == self.expandedOverlay) continue;
+        if ([sub isKindOfClass:[UILabel class]]) {
+            UILabel *lbl = (UILabel *)sub;
+            NSString *txt = lbl.text;
+            BOOL matchesTrack = (trackTitle.length > 0 && txt.length > 0 &&
+                                 [txt rangeOfString:@"%"].location == NSNotFound &&
+                                 ([txt isEqualToString:trackTitle] ||
+                                  [txt rangeOfString:trackTitle options:NSCaseInsensitiveSearch].location != NSNotFound));
+            if (shouldHide && matchesTrack) {
+                lbl.hidden = YES;
+                lbl.alpha = 0.0f;
+            } else if (!shouldHide && lbl.hidden && lbl.alpha == 0.0f && txt.length > 0 &&
+                       [txt rangeOfString:@"%"].location != NSNotFound) {
+                lbl.hidden = NO;
+                lbl.alpha = 1.0f;
+            }
+        } else if (sub.subviews.count > 0) {
+            [self hideMatchingSongLabelsInView:sub trackTitle:trackTitle shouldHide:shouldHide depth:(depth + 1)];
+        }
+    }
+}
+
+- (void)syncAwayDateTitleVisibilityInDateView:(UIView *)dateView {
+    NSString *trackTitle = [self activeNowPlayingTitleForMatching];
+    BOOL shouldHide = (self.cardVisible || trackTitle.length > 0);
+
+    if (dateView) {
+        @try {
+            id titleLblObj = [dateView valueForKey:@"_titleLabel"];
+            if ([titleLblObj isKindOfClass:[UIView class]]) {
+                UIView *titleLbl = (UIView *)titleLblObj;
+                NSString *txt = [titleLbl isKindOfClass:[UILabel class]] ? [(UILabel *)titleLbl text] : nil;
+                BOOL isBatteryText = (txt.length > 0 && [txt rangeOfString:@"%"].location != NSNotFound);
+                if (shouldHide && !isBatteryText) {
+                    titleLbl.hidden = YES;
+                    titleLbl.alpha = 0.0f;
+                } else if (!shouldHide) {
+                    titleLbl.hidden = NO;
+                    titleLbl.alpha = 1.0f;
+                }
+            }
+        } @catch (NSException *e) {
+        }
+
+        [self hideMatchingSongLabelsInView:dateView trackTitle:trackTitle shouldHide:shouldHide depth:0];
+    }
+
+    // Also hide duplicate track title labels added by Lock Screen weather tweaks (e.g. Forecast) in awayView header
+    if (self.awayView && trackTitle.length > 0) {
+        for (UIView *sub in self.awayView.subviews) {
+            if (sub == self.cardContainer || sub == self.expandedOverlay || sub == dateView) continue;
+            if (sub.frame.origin.y < 180.0f) {
+                [self hideMatchingSongLabelsInView:sub trackTitle:trackTitle shouldHide:shouldHide depth:0];
+            }
+        }
+    }
 }
 
 - (void)hideStockNowPlayingArtInAwayView:(SBAwayView *)awayView {
@@ -2132,14 +2266,31 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
         }
         if (elapsed < 0.0 || !isfinite(elapsed)) elapsed = 0.0;
 
+        self.currentTrackTitle = title;
+
+        BOOL shuffleOn = self.shuffleActive;
+        if (useIPod && ipod) {
+            MPMusicShuffleMode sm = ipod.shuffleMode;
+            shuffleOn = (sm == MPMusicShuffleModeSongs || sm == MPMusicShuffleModeAlbums);
+        } else if (info) {
+            id smObj = [info objectForKey:@"kMRMediaRemoteNowPlayingInfoShuffleMode"];
+            if ([smObj isKindOfClass:[NSNumber class]]) {
+                shuffleOn = ([(NSNumber *)smObj intValue] > 1);
+            }
+        }
+        self.shuffleActive = shuffleOn;
+
         self.lastKnownPlaying = isPlaying;
         self.lastKnownRate = rate;
 
         [self.cardView updateIsPlaying:isPlaying waveformAllowed:screenAwake];
         [self.cardView updateElapsed:elapsed duration:duration];
+        [self.cardView updateShuffleEnabled:shuffleOn];
         [self setCardVisible:YES animated:animated];
+        [self syncAwayDateTitleVisibilityInDateView:[self stockDateViewInAwayView:self.awayView]];
         [self updateProgressTimerRunning:(isPlaying && screenAwake)];
     } else {
+        self.currentTrackTitle = nil;
         self.lastKnownPlaying = NO;
         if (self.cardVisible || self.isExpanded) {
             NSTimeInterval delay = (now < self.trackChangeGraceUntil) ? 1.25 : 0.85;
@@ -2175,9 +2326,11 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 }
 
 - (void)performActualHideAnimated:(BOOL)animated {
+    self.currentTrackTitle = nil;
     if (self.isExpanded) [self setExpanded:NO animated:animated];
     [self.cardView updateIsPlaying:NO waveformAllowed:NO];
     [self setCardVisible:NO animated:animated];
+    [self syncAwayDateTitleVisibilityInDateView:[self stockDateViewInAwayView:self.awayView]];
     [self updateProgressTimerRunning:NO];
 }
 
@@ -2516,6 +2669,37 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
     }
 }
 
+- (void)cardDidTapShuffle:(LMC18NowPlayingCardView *)card {
+    self.trackChangeGraceUntil = CFAbsoluteTimeGetCurrent() + 1.0;
+    SBMediaController *mc = [self mediaController];
+    NSDictionary *info = [self nowPlayingInfoFromMediaController:mc];
+    BOOL useIPod = [self isUsingIPodMusicPlayer:mc nowPlayingInfo:info];
+    BOOL nextShuffle = !self.shuffleActive;
+
+    if (useIPod) {
+        MPMusicPlayerController *ipod = [MPMusicPlayerController iPodMusicPlayer];
+        if (ipod) {
+            MPMusicShuffleMode cur = ipod.shuffleMode;
+            BOOL curOn = (cur == MPMusicShuffleModeSongs || cur == MPMusicShuffleModeAlbums);
+            nextShuffle = !curOn;
+            ipod.shuffleMode = nextShuffle ? MPMusicShuffleModeSongs : MPMusicShuffleModeOff;
+        }
+    } else if (mc && [mc respondsToSelector:@selector(toggleShuffle)]) {
+        [mc toggleShuffle];
+    } else {
+        MPMusicPlayerController *ipod = [MPMusicPlayerController iPodMusicPlayer];
+        if (ipod) {
+            ipod.shuffleMode = nextShuffle ? MPMusicShuffleModeSongs : MPMusicShuffleModeOff;
+        }
+    }
+
+    self.shuffleActive = nextShuffle;
+    [self.cardView updateShuffleEnabled:nextShuffle];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.16 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self refreshNowPlayingAnimated:NO];
+    });
+}
+
 - (float)cardCurrentSystemVolume:(LMC18NowPlayingCardView *)card {
     SBMediaController *mc = [self mediaController];
     if (mc && [mc respondsToSelector:@selector(volume)]) return [mc volume];
@@ -2524,6 +2708,7 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 
 - (void)card:(LMC18NowPlayingCardView *)card didChangeVolume:(float)volume {
     float v = MAX(0.0f, MIN(1.0f, volume));
+    gLMC18SuppressVolumeHUDUntil = CFAbsoluteTimeGetCurrent() + 0.65;
     SBMediaController *mc = [self mediaController];
     if (mc && [mc respondsToSelector:@selector(setVolume:)]) {
         [mc setVolume:v];
@@ -2535,8 +2720,71 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 @end
 
 // ============================================================================
-// SpringBoard Hooks (Only Media Art / Lock Screen Music Lifecycle)
+// SpringBoard Hooks (Only Media Art / Volume HUD / Lock Screen Music Lifecycle)
 // ============================================================================
+
+%hook SBAwayDateView
+
+- (void)setTitle:(NSString *)title {
+    if (title.length > 0 && [[LMC18MusicCardController sharedController] shouldSuppressAwayDateTitle:title]) {
+        %orig(nil);
+        [[LMC18MusicCardController sharedController] syncAwayDateTitleVisibilityInDateView:self];
+        return;
+    }
+    %orig;
+    [[LMC18MusicCardController sharedController] syncAwayDateTitleVisibilityInDateView:self];
+}
+
+- (void)layoutSubviews {
+    %orig;
+    [[LMC18MusicCardController sharedController] syncAwayDateTitleVisibilityInDateView:self];
+}
+
+%end
+
+%hook SBHUDController
+
+- (void)presentHUDView:(id)hud {
+    if (CFAbsoluteTimeGetCurrent() < gLMC18SuppressVolumeHUDUntil && LMC18IsVolumeHUDView(hud)) {
+        return;
+    }
+    %orig;
+}
+
+- (void)presentHUDView:(id)hud autoDismissWithDelay:(double)delay {
+    if (CFAbsoluteTimeGetCurrent() < gLMC18SuppressVolumeHUDUntil && LMC18IsVolumeHUDView(hud)) {
+        return;
+    }
+    %orig;
+}
+
+%end
+
+%hook VolumeControl
+
+- (void)_presentVolumeHUDWithMode:(int)mode volume:(float)volume {
+    if (CFAbsoluteTimeGetCurrent() < gLMC18SuppressVolumeHUDUntil) {
+        return;
+    }
+    %orig;
+}
+
+- (void)increaseVolume {
+    gLMC18SuppressVolumeHUDUntil = 0.0;
+    %orig;
+}
+
+- (void)decreaseVolume {
+    gLMC18SuppressVolumeHUDUntil = 0.0;
+    %orig;
+}
+
+- (void)handleVolumeEvent:(void *)event {
+    gLMC18SuppressVolumeHUDUntil = 0.0;
+    %orig;
+}
+
+%end
 
 %hook SBNowPlayingArtView
 
