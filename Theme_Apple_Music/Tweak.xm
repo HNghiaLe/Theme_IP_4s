@@ -1,8 +1,9 @@
 // LockMusicCard18 - Standalone iOS 18 Frosted Glass Lock Screen Music Card for iOS 6
 // Target: iOS 6.0+ (armv7 / iPhone 4S 320x480pt) | SpringBoard only | ARC | Zero Obj-C literals
 // Extracted from LockMusic18: keeps stock iOS 6 Lock Screen (Clock, Status Bar, Slide to Unlock,
-// Notifications, Charging, Passcode) intact while replacing media controls / giant album art
-// with the modern frosted glass Now Playing card and tap-to-expand Album Art mode.
+// Notifications, Passcode) intact while keeping Lock Screen wallpaper visible during charging
+// (suppressing stock black charging screen / giant green battery) and replacing media controls
+// / giant album art with the modern frosted glass Now Playing card and tap-to-expand mode.
 
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -63,6 +64,27 @@ static BOOL LMC18IsVolumeHUDView(id hud) {
     return ([cls rangeOfString:@"Volume" options:NSCaseInsensitiveSearch].location != NSNotFound);
 }
 
+@interface SBAwayChargingView : UIView
++ (BOOL)shouldShowDeviceBattery;
++ (BOOL)shouldShowHeadsetBattery;
+- (void)addChargingView;
+- (void)hideChargingView;
+- (void)addHeadsetChargingView;
+- (void)hideHeadsetChargingView;
+- (void)updateInterface:(BOOL)force;
+@end
+
+@interface SBBatteryChargingView : UIView
+@end
+
+static BOOL LMC18IsChargingView(UIView *view) {
+    if (!view) return NO;
+    NSString *cls = NSStringFromClass([view class]);
+    if (!cls || [cls hasPrefix:@"LMC18"]) return NO;
+    return ([cls rangeOfString:@"ChargingView" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [cls rangeOfString:@"BatteryCharging" options:NSCaseInsensitiveSearch].location != NSNotFound);
+}
+
 @interface SBAwayView : UIView
 - (UIView *)lockBar;
 - (UIView *)controlsView;
@@ -72,6 +94,13 @@ static BOOL LMC18IsVolumeHUDView(id hud) {
 - (void)updateNowPlayingArt;
 - (void)lockBarUnlocked:(id)lockBar;
 - (id)bulletinView;
+- (BOOL)shouldShowChargingView;
+- (BOOL)isShowingChargingView;
+- (void)addChargingView;
+- (void)showChargingView;
+- (void)showChargingView:(BOOL)show animated:(BOOL)animated;
+- (void)hideChargingView;
+- (void)updateChargingView;
 @end
 
 @interface TPBottomLockBar : UIView
@@ -1583,7 +1612,7 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 
 - (void)hideStockNowPlayingArtInAwayView:(SBAwayView *)awayView {
     if (!awayView) return;
-    NSArray *keys = [NSArray arrayWithObjects:@"_nowPlayingArtView", @"_albumArtView", nil];
+    NSArray *keys = [NSArray arrayWithObjects:@"_nowPlayingArtView", @"_albumArtView", @"_chargingView", nil];
     for (NSString *k in keys) {
         @try {
             id obj = [awayView valueForKey:k];
@@ -1592,6 +1621,9 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
                 v.alpha = 0.0f;
                 v.hidden = YES;
                 v.userInteractionEnabled = NO;
+                if ([k isEqualToString:@"_chargingView"]) {
+                    v.backgroundColor = [UIColor clearColor];
+                }
             }
         } @catch (NSException *e) {
         }
@@ -1608,6 +1640,11 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
                         [cls rangeOfString:@"AlbumArt" options:NSCaseInsensitiveSearch].location != NSNotFound)) {
                 sub.hidden = YES;
                 sub.alpha = 0.0f;
+                sub.userInteractionEnabled = NO;
+            } else if (LMC18IsChargingView(sub)) {
+                sub.hidden = YES;
+                sub.alpha = 0.0f;
+                sub.backgroundColor = [UIColor clearColor];
                 sub.userInteractionEnabled = NO;
             }
         }
@@ -2842,6 +2879,11 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
         view.hidden = YES;
         view.alpha = 0.0f;
         view.userInteractionEnabled = NO;
+    } else if (LMC18IsChargingView(view)) {
+        view.hidden = YES;
+        view.alpha = 0.0f;
+        view.backgroundColor = [UIColor clearColor];
+        view.userInteractionEnabled = NO;
     } else if ([ctrl isPasscodeView:view]) {
         [ctrl hideStockNowPlayingArtInAwayView:self];
     }
@@ -2889,6 +2931,32 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
         return;
     }
     %orig(showing);
+}
+
+// Keep user's Lock Screen wallpaper visible while charging (suppress stock black screen + giant green battery)
+- (BOOL)shouldShowChargingView {
+    return NO;
+}
+
+- (BOOL)isShowingChargingView {
+    return NO;
+}
+
+- (void)addChargingView {
+    [[LMC18MusicCardController sharedController] hideStockNowPlayingArtInAwayView:self];
+}
+
+- (void)showChargingView {
+    [[LMC18MusicCardController sharedController] hideStockNowPlayingArtInAwayView:self];
+}
+
+- (void)showChargingView:(BOOL)show animated:(BOOL)animated {
+    %orig(NO, animated);
+    [[LMC18MusicCardController sharedController] hideStockNowPlayingArtInAwayView:self];
+}
+
+- (void)updateChargingView {
+    [[LMC18MusicCardController sharedController] hideStockNowPlayingArtInAwayView:self];
 }
 
 %end
@@ -3066,3 +3134,90 @@ static UIImage *LMC18PlaceholderArtworkImage(void) {
 }
 
 %end
+
+// ============================================================================
+// Charging Battery Suppression (Keep Lock Screen Wallpaper Visible While Charging)
+// ============================================================================
+%group LMC18ChargingHooks
+
+%hook SBAwayChargingView
+
++ (BOOL)shouldShowDeviceBattery {
+    return NO;
+}
+
++ (BOOL)shouldShowHeadsetBattery {
+    return NO;
+}
+
+- (void)addChargingView {
+    return;
+}
+
+- (void)addHeadsetChargingView {
+    return;
+}
+
+- (void)updateInterface:(BOOL)force {
+    (void)force;
+    return;
+}
+
+- (void)setHidden:(BOOL)hidden {
+    (void)hidden;
+    %orig(YES);
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    (void)alpha;
+    %orig(0.0f);
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0f;
+    self.backgroundColor = [UIColor clearColor];
+    self.userInteractionEnabled = NO;
+}
+
+%end
+
+%end
+
+%group LMC18BatteryChargingHooks
+
+%hook SBBatteryChargingView
+
+- (void)setHidden:(BOOL)hidden {
+    (void)hidden;
+    %orig(YES);
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    (void)alpha;
+    %orig(0.0f);
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0f;
+    self.userInteractionEnabled = NO;
+}
+
+%end
+
+%end
+
+%ctor {
+    @autoreleasepool {
+        %init;
+        if (NSClassFromString(@"SBAwayChargingView") != Nil) {
+            %init(LMC18ChargingHooks);
+        }
+        if (NSClassFromString(@"SBBatteryChargingView") != Nil) {
+            %init(LMC18BatteryChargingHooks);
+        }
+    }
+}

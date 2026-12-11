@@ -1,8 +1,8 @@
 Package: com.solidglass.lockmusiccard18
 Name: LockMusicCard18
-Version: 1.2.0
+Version: 1.2.1
 Architecture: iphoneos-arm
-Description: Standalone iOS 18 frosted glass Now Playing music card with Expanded Album Art mode for iOS 6 Lock Screen (iPhone 4S armv7, 60fps).
+Description: Standalone iOS 18 frosted glass Now Playing music card with Expanded Album Art mode and wallpaper-preserving charging lock screen for iOS 6 (iPhone 4S armv7, 60fps).
 Maintainer: SolidGlass26
 Author: SolidGlass26
 Section: Tweaks
